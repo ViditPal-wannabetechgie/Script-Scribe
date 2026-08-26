@@ -1,15 +1,59 @@
-document.addEventListener('DOMContentLoaded', () => {
-    lucide.createIcons();
-    initScrollProgress();
-    initHotkeys();
-    initTextSelectionPopover();
-});
+// 1. Initialize Supabase Auth Client
+const SUPABASE_URL = "https://opxzxhbzgfjqptymzjzo.supabase.co";
+const SUPABASE_ANON_KEY = "sb_publishable_YXv4ai9eUUvFcx-HqBIXwA_Uq0gBEWV";
+const supabaseClient = window.supabase ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null;
 
+let currentUser = null;
 let rawMarkdownContent = "";
 let synth = window.speechSynthesis;
 let isSpeaking = false;
 
-// 1. Scroll Progress Bar
+document.addEventListener('DOMContentLoaded', async () => {
+    lucide.createIcons();
+    initScrollProgress();
+    initHotkeys();
+    initTextSelectionPopover();
+    checkAuthSession();
+});
+
+// 2. Auth Session Check & UI Updater
+async function checkAuthSession() {
+    if (!supabaseClient) return;
+    const { data: { session } } = await supabaseClient.auth.getSession();
+    currentUser = session?.user || null;
+    updateAuthUI();
+}
+
+function updateAuthUI() {
+    const authBtn = document.getElementById('authBtn');
+    if (!authBtn) return;
+
+    if (currentUser) {
+        authBtn.innerText = `Sign Out (${currentUser.email.split('@')[0]})`;
+        authBtn.onclick = handleSignOut;
+    } else {
+        authBtn.innerText = "Sign In with Google";
+        authBtn.onclick = handleGoogleLogin;
+    }
+}
+
+async function handleGoogleLogin() {
+    if (!supabaseClient) return alert("Supabase configuration missing!");
+    await supabaseClient.auth.signInWithOAuth({
+        provider: 'google',
+        options: { redirectTo: window.location.href }
+    });
+}
+
+async function handleSignOut() {
+    if (!supabaseClient) return;
+    await supabaseClient.auth.signOut();
+    currentUser = null;
+    updateAuthUI();
+    location.reload();
+}
+
+// 3. Scroll Progress Bar
 function initScrollProgress() {
     window.addEventListener('scroll', () => {
         const winScroll = document.documentElement.scrollTop;
@@ -19,7 +63,7 @@ function initScrollProgress() {
     });
 }
 
-// 2. Command Palette & Shortcuts
+// 4. Command Palette & Shortcuts
 function toggleCommandPalette() {
     const palette = document.getElementById('commandPalette');
     if (palette) palette.classList.toggle('hidden');
@@ -34,7 +78,7 @@ function initHotkeys() {
     });
 }
 
-// 3. Tab Switcher (Digital & Handwritten Only)
+// 5. Tab Switcher
 function switchTab(view) {
     const tabs = ['digital', 'handwritten'];
     tabs.forEach(t => {
@@ -56,8 +100,18 @@ function switchTab(view) {
     }
 }
 
-// 4. Generate Notes Execution & Timestamps
+// 6. Generate Notes Execution (Enforces 5 Free Tries Rule)
 async function generateNotes() {
+    // 1. Get current free trial count from localStorage (default to 0 if null)
+    let trialCount = parseInt(localStorage.getItem('scriptscribe_trial_count') || '0', 10);
+
+    // 2. Block user if they are NOT signed in AND have used 5 or more trials
+    if (!currentUser && trialCount >= 5) {
+        alert("🔒 You have reached your limit of 5 free note generations! Please sign in with Google to continue using ScriptScribe.");
+        handleGoogleLogin();
+        return;
+    }
+
     const rawInput = document.getElementById("videoUrl").value.trim();
     const mode = document.getElementById("mode").value;
     const statusContainer = document.getElementById("statusContainer");
@@ -104,6 +158,12 @@ async function generateNotes() {
             document.getElementById("notesOutput").innerHTML = htmlContent;
             confetti({ particleCount: 100, spread: 70, origin: { y: 0.6 } });
 
+            // 3. Increment trial count AFTER successful note generation for guests
+            if (!currentUser) {
+                trialCount += 1;
+                localStorage.setItem('scriptscribe_trial_count', trialCount.toString());
+            }
+
             statusText.innerText = data.cached ? "Loaded from database cache!" : "Done!";
             setTimeout(() => statusContainer.classList.add("hidden"), 3000);
         }
@@ -124,7 +184,7 @@ function seekVideo(seconds) {
     }
 }
 
-// 5. Voice Reader (TTS)
+// 7. Voice Reader (TTS)
 function toggleAudioSpeech() {
     if (isSpeaking) {
         synth.cancel();
@@ -144,7 +204,7 @@ function toggleAudioSpeech() {
     }
 }
 
-// 6. Contextual Selection Popover
+// 8. Contextual Selection Popover
 function initTextSelectionPopover() {
     const popover = document.getElementById('selectionPopover');
     const digitalView = document.getElementById('digitalView');
@@ -169,7 +229,7 @@ function popoverAction(action) {
     document.getElementById('selectionPopover').classList.add('hidden');
 }
 
-// 7. PDF Exporter
+// 9. PDF Exporter
 function exportToPDF() {
     const isHandwrittenVisible = !document.getElementById('handwrittenView').classList.contains('hidden');
     let sourceElement = isHandwrittenVisible ? document.getElementById('handwritingCanvas') : document.getElementById('digitalView');
@@ -194,26 +254,23 @@ function exportToPDF() {
     });
 }
 
-// 8. Clean Canvas Handwritten Renderer with LaTeX Stripper & Word Wrap
+// 10. Clean Canvas Handwritten Renderer with LaTeX Stripper & Word Wrap
 function renderHandwrittenCanvas(text) {
     const canvas = document.getElementById('handwritingCanvas');
     if (!canvas) return;
 
     const ctx = canvas.getContext('2d');
 
-    // Clean Markdown AND LaTeX commands
-  // Clean Markdown AND LaTeX commands
     let cleanText = text
-        .replace(/\\text\{([^}]+)\}/g, '$1')  // Removes \text{...}
-        .replace(/\$\$/g, '')                 // Removes $$
-        .replace(/\$/g, '')                  // Removes $
-        .replace(/\\/g, '')                  // Removes leftover backslashes
-        .replace(/[#*`_]/g, '');             // Removes markdown syntax
+        .replace(/\\text\{([^}]+)\}/g, '$1')
+        .replace(/\$\$/g, '')
+        .replace(/\$/g, '')
+        .replace(/\\/g, '')
+        .replace(/[#*`_]/g, '');
 
     const rawLines = cleanText.split('\n');
     let formattedLines = [];
 
-    // Word Wrap Logic for Canvas
     ctx.font = "24px 'Caveat', cursive";
     const maxWidth = canvas.width - 120;
 
@@ -240,7 +297,6 @@ function renderHandwrittenCanvas(text) {
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-    // Notebook ruled lines
     ctx.strokeStyle = "#e2e8f0";
     ctx.lineWidth = 1;
     for (let y = 60; y < canvas.height; y += 32) {
@@ -250,7 +306,6 @@ function renderHandwrittenCanvas(text) {
         ctx.stroke();
     }
 
-    // Left margin
     ctx.strokeStyle = "#fca5a5";
     ctx.lineWidth = 2;
     ctx.beginPath();
@@ -258,7 +313,6 @@ function renderHandwrittenCanvas(text) {
     ctx.lineTo(65, canvas.height);
     ctx.stroke();
 
-    // Render Text
     ctx.fillStyle = "#1e3a8a"; 
     ctx.font = "24px 'Caveat', cursive";
 
@@ -269,7 +323,7 @@ function renderHandwrittenCanvas(text) {
     });
 }
 
-// 9. ELI5 Lookup
+// 11. ELI5 Lookup
 async function explainTerm() {
     const input = document.getElementById("eli5Input").value.trim();
     const resultDiv = document.getElementById("eli5Result");

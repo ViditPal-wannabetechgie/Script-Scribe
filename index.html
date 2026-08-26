@@ -1,9 +1,10 @@
 <!DOCTYPE html>
 <html lang="en" class="dark">
 <head>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>ScriptScribe AI — Next-Gen Knowledge Studio</title>
+    <title>ScriptScribe AI — Notes Generator</title>
 
     <!-- Tailwind CSS CDN -->
     <script src="https://cdn.tailwindcss.com"></script>
@@ -52,6 +53,9 @@
             
             <div class="flex items-center space-x-3">
                 <!-- Typography Selector -->
+                 <button id="authBtn" onclick="handleGoogleLogin()" class="px-4 py-2 text-xs font-semibold text-white bg-brand-600 hover:bg-brand-700 rounded-lg transition-all shadow-sm">
+    Sign In with Google
+</button>
                 <select id="fontSelect" onchange="changeFont(this.value)" class="bg-dark-card border border-dark-border text-xs text-slate-300 rounded-xl px-3 py-2 outline-none">
                     <option value="font-sans">Sans-Serif</option>
                     <option value="font-serif">Serif</option>
@@ -85,9 +89,6 @@
                         <i data-lucide="sliders" class="absolute left-4 top-3.5 w-4 h-4 text-slate-400"></i>
                         <select id="mode" class="w-full pl-11 pr-4 py-3 bg-dark-bg border border-dark-border rounded-xl focus:ring-2 focus:ring-brand-500 outline-none text-sm text-white appearance-none cursor-pointer">
                             <option value="detailed">🧠 Academic Study Notes</option>
-                            <option value="executive">⚡ Executive Briefing</option>
-                            <option value="code_technical">💻 Code & Technical Spec</option>
-                            <option value="quiz">🎯 Active Learning Quiz</option>
                         </select>
                     </div>
                 </div>
